@@ -16,7 +16,7 @@ const WEBHOOKS = {
 
 export type WebhookKey = keyof typeof WEBHOOKS
 
-export async function callN8nWebhook(webhook: WebhookKey, input: { content: string; url?: string }) {
+export async function callN8nWebhook(webhook: WebhookKey, input: Record<string, unknown>) {
   const response = await fetch(WEBHOOKS[webhook], {
     method: "POST",
     headers: { "Content-Type": "application/json" },

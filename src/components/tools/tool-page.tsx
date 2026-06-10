@@ -7,8 +7,8 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { cn } from "@/lib/utils"
-import { Copy, Check, Download } from "lucide-react"
+import { AIAnalysisResult } from "@/components/tools/ai-analysis-result"
+import { saveResult, loadResult } from "@/lib/persist"
 
 interface ToolPageProps {
   title: string
@@ -16,9 +16,11 @@ interface ToolPageProps {
   placeholder?: string
   buttonLabel: string
   showUrlInput?: boolean
+  storageKey?: string
   onSubmit: (input: { content: string; url?: string }) => Promise<void>
   loading: boolean
   result: unknown
+  onResultChange?: (data: unknown) => void
 }
 
 export function ToolPageLayout({
@@ -27,21 +29,41 @@ export function ToolPageLayout({
   placeholder = "Paste your Jira ticket or user story here...",
   buttonLabel,
   showUrlInput = true,
+  storageKey,
   onSubmit,
   loading,
   result,
+  onResultChange,
 }: ToolPageProps) {
   const [content, setContent] = React.useState("")
   const [url, setUrl] = React.useState("")
-  const hasResult = result !== null
+  const [persisted, setPersisted] = React.useState<unknown>(null)
+  const hasResult = (result || persisted) !== null
+
+  React.useEffect(() => {
+    if (storageKey) {
+      const saved = loadResult(storageKey)
+      if (saved) setPersisted(saved)
+    }
+  }, [storageKey])
+
+  React.useEffect(() => {
+    if (result && storageKey) {
+      saveResult(storageKey, result)
+    }
+  }, [result, storageKey])
+
+  const displayResult = result || persisted
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setPersisted(null)
+    if (onResultChange) onResultChange(null)
     await onSubmit({ content, url: url || undefined })
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
         <p className="mt-1 text-muted-foreground">{description}</p>
@@ -99,73 +121,9 @@ export function ToolPageLayout({
         </Card>
       )}
 
-      {!loading && hasResult ? (
-        <ResultDisplay data={result} />
+      {!loading && displayResult ? (
+        <AIAnalysisResult data={displayResult} />
       ) : null}
     </div>
   )
-}
-
-interface ResultDisplayProps {
-  data: unknown
-}
-
-function ResultDisplay({ data }: ResultDisplayProps) {
-  const [copied, setCopied] = React.useState(false)
-
-  async function handleCopy() {
-    await navigator.clipboard.writeText(JSON.stringify(data, null, 2))
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
-
-  function handleExport(format: "json" | "markdown") {
-    const content = format === "json"
-      ? JSON.stringify(data, null, 2)
-      : formatAsMarkdown(data)
-    const blob = new Blob([content], { type: "text/plain" })
-    const url = URL.createObjectURL(blob)
-    const a = window.document.createElement("a")
-    a.href = url
-    a.download = `result.${format}`
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="text-base">Result</CardTitle>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={handleCopy}>
-            {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            {copied ? "Copied" : "Copy"}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => handleExport("json")}>
-            <Download className="h-4 w-4 mr-1" /> JSON
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => handleExport("markdown")}>
-            <Download className="h-4 w-4 mr-1" /> Markdown
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <pre className="overflow-x-auto rounded-lg bg-muted p-4 text-sm">
-          {JSON.stringify(data, null, 2)}
-        </pre>
-      </CardContent>
-    </Card>
-  )
-}
-
-function formatAsMarkdown(data: unknown): string {
-  if (Array.isArray(data)) {
-    return data.map((item) => formatAsMarkdown(item)).join("\n\n")
-  }
-  if (typeof data === "object" && data !== null) {
-    return Object.entries(data)
-      .map(([key, value]) => `**${key}**: ${typeof value === "object" ? formatAsMarkdown(value) : value}`)
-      .join("\n")
-  }
-  return String(data)
 }
